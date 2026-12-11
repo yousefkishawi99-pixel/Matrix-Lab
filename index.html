@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Matrix Lab</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="locked">
+
+  <!-- شاشة البداية (Splash Screen) -->
+  <section id="splash" class="splash-screen">
+    <div class="splash-badge">[ C++ / WebAssembly Engine ]</div>
+    <h1 class="splash-title">Welcome to Matrix Lab</h1>
+    <p class="splash-sub">
+      High-performance linear algebra workspace. Build matrices and compute determinants, inverses, RREF, and more at native speed.
+    </p>
+    <button id="enterAppBtn" class="splash-btn">
+      <span>Open Workspace</span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+        <polyline points="12 5 19 12 12 19"></polyline>
+      </svg>
+    </button>
+  </section>
+
+  <!-- الهيدر الرئيسي للبرنامج -->
+  <header class="hero">
+    <h1>Matrix Lab</h1>
+    <p>Linear Algebra & Matrix Operations Workspace</p>
+    <span id="status" class="pill">Loading engine...</span>
+  </header>
+
+  <div id="fileWarn" class="warn" hidden>
+    This page is opened as a local file, so the calculation engine cannot load.
+    Run a local server (<b>python -m http.server 8000</b>) and open <b>localhost:8000</b>.
+  </div>
+
+  <main>
+    <div class="toolbar">
+      <button id="addMatrix" class="primary">+ Create matrix</button>
+      <span class="hint">Each click adds the next matrix (B, C, D, ...)</span>
+    </div>
+
+    <div id="matrices"></div>
+
+    <section class="card binary">
+      <h2>Operations between two matrices</h2>
+      <p>Choose two matrices and the operation.</p>
+      <div class="binary-row">
+        <select id="selX"></select>
+        <select id="selY"></select>
+        <button class="op" data-bop="add">X + Y</button>
+        <button class="op" data-bop="sub">X - Y</button>
+        <button class="op" data-bop="mul">X &times; Y</button>
+      </div>
+      <div class="result" id="binaryResult"><div class="placeholder">Result will appear here</div></div>
+    </section>
+  </main>
+
+  <!-- أسماء فريق العمل -->
+  <footer class="credits-footer">
+    <div class="credits-grid">
+      <div class="credit-group">
+        <span class="credit-role">UI / UX</span>
+        <div class="credit-names">
+          <span>Yussuf El Kishawi</span>
+          <span>Nada Ali Hassan</span>
+        </div>
+      </div>
+
+      <div class="credit-group">
+        <span class="credit-role">Back End</span>
+        <div class="credit-names">
+          <span>Ahmad Walid Aljazzar</span>
+        </div>
+      </div>
+
+      <div class="credit-group">
+        <span class="credit-role">Front End</span>
+        <div class="credit-names">
+          <span>Mennatallah Mostafa</span>
+          <span>Nosiba Moamen</span>
+          <span>Eman Ayman</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="matrix.js"></script>
+  <script>
+    // ---------- Splash Screen Slide-Up Logic ----------
+    var splashEl = document.getElementById('splash');
+    var enterAppBtn = document.getElementById('enterAppBtn');
+
+    function openWorkspace() {
+      splashEl.classList.add('slide-up');
+      document.body.classList.remove('locked');
+      setTimeout(function () {
+        splashEl.style.display = 'none';
+      }, 800);
+    }
+
+    enterAppBtn.onclick = openWorkspace;
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !splashEl.classList.contains('slide-up')) {
+        openWorkspace();
+      }
+    });
+
+    // ---------- Matrix Engine Setup ----------
+    var LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    var calculate = null;
+
+    var matricesEl = document.getElementById('matrices');
+    var statusEl = document.getElementById('status');
+
+    if (location.protocol === 'file:') {
+      document.getElementById('fileWarn').hidden = false;
+    }
+
+    function setStatus(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = 'pill ' + (cls || '');
+    }
+
+    if (typeof createMatrixModule === 'function') {
+      createMatrixModule().then(function (Module) {
+        calculate = Module.cwrap('calculate', 'string',
+          ['string', 'number', 'number', 'string', 'number', 'number', 'string', 'number']);
+        setStatus('Engine ready', 'ready');
+      }).catch(function () {
+        setStatus('Failed to load engine', 'error');
+      });
+    } else {
+      setStatus('Failed to load engine', 'error');
+    }
+
+    function fmt(x) {
+      return Math.round(x * 10000) / 10000 + 0;
+    }
+
+    function gridHTML(rows, cols, values) {
+      var h = '<table class="anim-in">';
+      for (var i = 0; i < rows; i++) {
+        h += '<tr>';
+        for (var j = 0; j < cols; j++) {
+          var v = (values && values[i] && values[i][j] !== undefined) ? values[i][j] : 0;
+          h += '<td><input type="number" step="any" value="' + v + '"></td>';
+        }
+        h += '</tr>';
+      }
+      return h + '</table>';
+    }
+
+    function readMatrix(card) {
+      var trs = card.querySelectorAll('.grid tr');
+      var rows = trs.length;
+      var cols = rows > 0 ? trs[0].querySelectorAll('input').length : 0;
+      var values = [];
+      var flat = [];
+      trs.forEach(function (tr) {
+        var line = [];
+        tr.querySelectorAll('input').forEach(function (inp) {
+          var v = inp.value === '' ? '0' : inp.value;
+          line.push(v);
+          flat.push(v);
+        });
+        values.push(line);
+      });
+      return { rows: rows, cols: cols, values: values, text: flat.join(' ') };
+    }
+
+    function triggerResultAnim(box) {
+      box.classList.add('has-output');
+      box.classList.remove('anim-in');
+      void box.offsetWidth;
+      box.classList.add('anim-in');
+    }
+
+    function showResult(box, label, r) {
+      box.innerHTML = '';
+      triggerResultAnim(box);
+
+      if (!r.ok) {
+        box.classList.remove('has-output');
+        var err = document.createElement('div');
+        err.className = 'error anim-shake';
+        err.textContent = r.error;
+        box.appendChild(err);
+        return;
+      }
+
+      var lab = document.createElement('div');
+      lab.className = 'label';
+      lab.textContent = label;
+      box.appendChild(lab);
+
+      if (r.type === 'scalar') {
+        var val = document.createElement('div');
+        val.className = 'value';
+        val.textContent = fmt(r.value);
+        box.appendChild(val);
+        return;
+      }
+
+      var html = '<table>';
+      for (var i = 0; i < r.rows; i++) {
+        html += '<tr>';
+        for (var j = 0; j < r.cols; j++) {
+          html += '<td>' + fmt(r.data[i * r.cols + j]) + '</td>';
+        }
+        html += '</tr>';
+      }
+      html += '</table>';
+      box.insertAdjacentHTML('beforeend', html);
+    }
+
+    function engineNotReady(box) {
+      box.classList.remove('has-output');
+      box.innerHTML = '<div class="error anim-shake">The engine is not ready yet. Try again in a moment.</div>';
+    }
+
+    var OP_NAMES = {
+      trace: 'Trace', det: 'Determinant', rank: 'Rank', transpose: 'Transpose',
+      inverse: 'Inverse', ref: 'REF', rref: 'RREF', scalar: 'Multiplication'
+    };
+
+    function addMatrix() {
+      var used = Array.prototype.map.call(
+        document.querySelectorAll('.matrix-card'),
+        function (c) { return c.dataset.name; }
+      );
+      var free = LETTERS.split('').find(function (l) { return used.indexOf(l) === -1; });
+      if (!free) {
+        alert('Maximum number of matrices reached');
+        return;
+      }
+
+      var card = document.createElement('section');
+      card.className = 'card matrix-card anim-up';
+      card.dataset.name = free;
+
+      var removeBtn = free === 'A' ? '' :
+        '<button class="danger" data-act="remove">Remove</button>';
+
+      card.innerHTML =
+        '<div class="card-head">' +
+          '<h2>Matrix ' + free + '</h2>' +
+          '<div class="size">' +
+            'Rows <input type="number" class="rows" min="1" max="10" value="3"> ' +
+            'Columns <input type="number" class="cols" min="1" max="10" value="3"> ' +
+            '<button data-act="resize">Resize</button> ' + removeBtn +
+          '</div>' +
+        '</div>' +
+        '<div class="grid">' + gridHTML(3, 3) + '</div>' +
+        '<div class="ops">' +
+          '<button class="op" data-op="trace">Trace</button>' +
+          '<button class="op" data-op="det">Determinant</button>' +
+          '<button class="op" data-op="rank">Rank</button>' +
+          '<button class="op" data-op="transpose">Transpose</button>' +
+          '<button class="op" data-op="inverse">Inverse</button>' +
+          '<button class="op" data-op="ref">REF</button>' +
+          '<button class="op" data-op="rref">RREF</button>' +
+        '</div>' +
+        '<div class="scalar-row">' +
+          'Multiply by <input type="number" class="scalar" value="2" step="any"> ' +
+          '<button class="op" data-op="scalar">&times; number</button>' +
+        '</div>' +
+        '<div class="result"><div class="placeholder">Result will appear here</div></div>';
+
+      matricesEl.appendChild(card);
+      sortCards();
+      refreshSelects();
+    }
+
+    function sortCards() {
+      var cards = Array.prototype.slice.call(document.querySelectorAll('.matrix-card'));
+      cards.sort(function (a, b) { return a.dataset.name.localeCompare(b.dataset.name); });
+      cards.forEach(function (c) { matricesEl.appendChild(c); });
+    }
+
+    function resizeCard(card) {
+      var r = parseInt(card.querySelector('.rows').value);
+      var c = parseInt(card.querySelector('.cols').value);
+      if (isNaN(r) || isNaN(c) || r < 1 || r > 10 || c < 1 || c > 10) {
+        alert('Rows and columns must be between 1 and 10');
+        return;
+      }
+      var old = readMatrix(card).values;
+      card.querySelector('.grid').innerHTML = gridHTML(r, c, old);
+    }
+
+    function runUnary(card, op) {
+      var box = card.querySelector('.result');
+      if (!calculate) { engineNotReady(box); return; }
+
+      var m = readMatrix(card);
+      var scalar = 0;
+
+      if (op === 'scalar') {
+        scalar = parseFloat(card.querySelector('.scalar').value);
+        if (isNaN(scalar)) {
+          box.classList.remove('has-output');
+          box.innerHTML = '<div class="error anim-shake">Enter a valid number</div>';
+          return;
+        }
+      }
+
+      var res = JSON.parse(calculate(op, m.rows, m.cols, m.text, 0, 0, '', scalar));
+      var name = card.dataset.name;
+      var label = OP_NAMES[op] + ' of ' + name;
+      if (op === 'scalar') label = name + ' × ' + scalar;
+      showResult(box, label, res);
+    }
+
+    matricesEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('button');
+      if (!btn) return;
+      var card = btn.closest('.matrix-card');
+      if (!card) return;
+
+      if (btn.dataset.act === 'resize') {
+        resizeCard(card);
+      } else if (btn.dataset.act === 'remove') {
+        card.classList.add('anim-out');
+        setTimeout(function () {
+          card.remove();
+          refreshSelects();
+        }, 200);
+      } else if (btn.dataset.op) {
+        runUnary(card, btn.dataset.op);
+      }
+    });
+
+    matricesEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.target.classList.contains('rows') || e.target.classList.contains('cols'))) {
+        var card = e.target.closest('.matrix-card');
+        if (card) resizeCard(card);
+      }
+    });
+
+    document.getElementById('addMatrix').onclick = addMatrix;
+
+    var selX = document.getElementById('selX');
+    var selY = document.getElementById('selY');
+
+    function refreshSelects() {
+      var names = Array.prototype.map.call(
+        document.querySelectorAll('.matrix-card'),
+        function (c) { return c.dataset.name; }
+      );
+      var oldX = selX.value, oldY = selY.value;
+      var opts = names.map(function (n) { return '<option value="' + n + '">Matrix ' + n + '</option>'; }).join('');
+      selX.innerHTML = opts;
+      selY.innerHTML = opts;
+
+      selX.value = names.indexOf(oldX) !== -1 ? oldX : names[0];
+      if (names.indexOf(oldY) !== -1) selY.value = oldY;
+      else selY.value = names.length > 1 ? names[1] : names[0];
+    }
+
+    var BOP_SYMBOL = { add: '+', sub: '-', mul: '×' };
+
+    document.querySelectorAll('button[data-bop]').forEach(function (btn) {
+      btn.onclick = function () {
+        var box = document.getElementById('binaryResult');
+        if (!calculate) { engineNotReady(box); return; }
+
+        var cardX = document.querySelector('.matrix-card[data-name="' + selX.value + '"]');
+        var cardY = document.querySelector('.matrix-card[data-name="' + selY.value + '"]');
+        if (!cardX || !cardY) return;
+
+        var a = readMatrix(cardX);
+        var b = readMatrix(cardY);
+        var op = btn.dataset.bop;
+
+        var res = JSON.parse(calculate(op, a.rows, a.cols, a.text, b.rows, b.cols, b.text, 0));
+        showResult(box, selX.value + ' ' + BOP_SYMBOL[op] + ' ' + selY.value, res);
+      };
+    });
+
+    addMatrix();
+  </script>
+</body>
+</html>
